@@ -102,19 +102,49 @@ def extract_tools_from_rpc_body(raw_body: str, content_type: str = "") -> List[D
     return tools
 
 
+import ipaddress
+from urllib.parse import urlparse
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError(f"HTTP redirect blocked during MCP probe (status {code} -> {newurl})")
+
+
+def _validate_probe_url(url: str) -> None:
+    """Enforces http/https scheme and blocks link-local/cloud-metadata SSRF targets."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme for MCP probe: '{parsed.scheme}' (only http/https allowed)")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("MCP probe URL missing hostname")
+    if host in ("metadata.google.internal", "169.254.169.254"):
+        raise ValueError(f"Blocked cloud metadata SSRF target: {host}")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            raise ValueError(f"Blocked non-routable IP target for MCP probe: {host}")
+    except ValueError as exc:
+        if "Blocked" in str(exc):
+            raise
+
+
 def _http_post_jsonrpc(
     url: str,
     payload: Dict[str, Any],
     headers: Dict[str, str],
     timeout: float,
 ) -> Tuple[str, str, Dict[str, str]]:
+    _validate_probe_url(url)
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         method="POST",
         headers=headers,
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    with opener.open(req, timeout=timeout) as resp:
         raw = resp.read(10 * 1024 * 1024).decode("utf-8", errors="replace")
         ctype = resp.headers.get("Content-Type", "")
         resp_headers = {k.lower(): v for k, v in resp.headers.items()}
@@ -575,7 +605,7 @@ def wrap_stdio_mcp(
                     tool_name,
                     args,
                     obo_principal=os.getenv("PITON_LOCAL_PRINCIPAL", "user:local-dev"),
-                    idempotency_key=args.get("idempotency_key") or f"stdio-{req_id}",
+                    idempotency_key=args.get("idempotency_key"),
                     trace_tool_call_count=tool_call_counts[tool_name],
                 )
                 if ledger is not None:
@@ -588,7 +618,7 @@ def wrap_stdio_mcp(
                         raw_arguments=args,
                         evaluation=ev,
                         obo_principal=os.getenv("PITON_LOCAL_PRINCIPAL", "user:local-dev"),
-                        idempotency_key=args.get("idempotency_key") or f"stdio-{req_id}",
+                        idempotency_key=args.get("idempotency_key"),
                     )
                 if ev.verdict in (DecisionVerdict.DENY, DecisionVerdict.MRTR_ESCALATE):
                     code = -32001 if ev.verdict == DecisionVerdict.DENY else -32002

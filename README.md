@@ -6,15 +6,26 @@
 [![GHCR Sidecar](https://img.shields.io/badge/GHCR-piton--sidecar-2563eb?logo=docker&logoColor=white)](https://github.com/gaussian-labs/piton/pkgs/container/piton-sidecar)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](https://github.com/gaussian-labs/piton/blob/main/LICENSE)
 
-**The lockfile & policy compiler for MCP servers and AI coding agents.**
+**Offline static scanner & split-hash lockfile for Claude Code, Cursor, Copilot, and MCP configs.**
 
-> Don't wrap your agents in a slow prompt firewall or rip out your existing gateway. Pin MCP tool contracts with split SHA-256 hashes, catch Claude/Cursor hook RCE in CI under 100ms, and compile calibrated `CEL`, `Cedar`, and IDE allowlists.
+> Catch repo-open RCE hooks, silent allowlist overrides, and overnight MCP tool rug pulls in under 1 second — completely offline, with **2 runtime dependencies (`pydantic` + `pyyaml`)** and **zero cloud tokens**.
 
 ![Piton CLI Live Demo — piton scan, piton init, piton lock --diff, and piton replay exporting Cedar](https://raw.githubusercontent.com/gaussian-labs/piton/main/docs/piton_demo.gif)
 
-Every AI coding agent (`Claude Code`, `Cursor`, `Claude Desktop`, `OpenCode`) now pulls unpinned third-party MCP tool descriptions, executes `.claude/settings.json` shell hooks, and ingests `.cursor/rules` / skill markdown files straight into privileged developer sessions. One silent upstream description edit (an MCP rug pull) or a malicious PR hook turns your repo into instant RCE.
+When developers clone a repo and open it in Claude Code, Cursor, or VS Code, checked-in config files (`.claude/settings.json`, `.mcp.json`, `.vscode/tasks.json`, `SKILL.md`, `CLAUDE.md`) can run shell commands or silently override allowlists. Meanwhile, most MCP servers are remote URLs whose tool descriptions can change overnight and prompt-inject an agent.
 
-**Piton** gives you a 30-second deterministic lockfile and PR gate—and compiles PII-tokenized shadow OTel traces into `CEL` (Solo.io `agentgateway` / Envoy), `Cedar` (AWS Bedrock AgentCore), and Claude Code / Cursor allowlists (with an optional Go Envoy v3 `ext_proc` reference adapter).
+**Piton** runs statically in CI in `<1s` with zero LLM calls, pins MCP tool schemas and English descriptions under two separate SHA-256 hashes (`piton.lock`), and compiles native allowlists for Claude Code, Cursor, GitHub Copilot, AWS Cedar, and Envoy CEL.
+
+### Piton `v0.5.4` vs. `snyk-agent-scan v0.7.2` (Reproducible Benchmark)
+
+| Dimension | `piton-cli` (`v0.5.4`) | `snyk-agent-scan` (`v0.7.2`) |
+| :--- | :--- | :--- |
+| **Runtime Dependencies** | **2** (`pydantic` + `pyyaml`) | **57 Python packages** |
+| **Cold / Warm Startup** | **`< 200 ms`** | **52.2 s** cold / **12.6 s** warm |
+| **3,511-File Production Repo Scan** | **0.94 s warm** (`0%` false positives across 4 flagship MCP repos) | Hard-blocked without `SNYK_TOKEN` + cloud API |
+| **Offline / Zero-Egress CI** | **Yes (100% local, zero network)** | **No** (sends metadata to Snyk cloud; daily rate cap) |
+| **CI Safety on Untrusted PRs** | **100% static read-only** | `--ci` requires `--dangerously-run-mcp-servers` |
+| **Split-Hash Lockfile (`piton.lock`)** | **Yes** (separates schema vs. prose drift) | No committed split-hash repo lockfile |
 
 ---
 
@@ -48,7 +59,7 @@ piton wrap --enforce --traces "" --server github -- npx -y @modelcontextprotocol
 
 ```yaml
 - name: Piton — AI Agent Supply-Chain & MCP Lockfile Gate
-  uses: gaussian-labs/piton@v0.5.1
+  uses: gaussian-labs/piton@v0.5.4
   with:
     scan-only: "true" # or `probe: "true"` / `manifest: observed_tools.json` for MCP lockfile diffs
 ```
@@ -92,7 +103,7 @@ bash examples/quickstart-billing-agent/run_demo.sh
 
 ---
 
-## Enterprise Runtime & Gateway Integration
+## Advanced / Experimental: Enterprise Runtime & Gateway Integration
 
 When you move from local coding agents and CI gates into production multi-agent Kubernetes fleets, Piton includes a **hardened static Go sidecar** (`sidecar/`, prebuilt multi-arch binaries + distroless GHCR image) and a **zero-dependency Control Plane**:
 

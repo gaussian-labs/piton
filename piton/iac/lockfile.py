@@ -97,10 +97,17 @@ def _collect_prose_surface(tool: Dict[str, Any]) -> Dict[str, Any]:
             return [i for i in items if i]
         return None
 
-    return {
+    surface: Dict[str, Any] = {
         "description": str(tool.get("description") or "").strip(),
         "schema_prose": _extract_prose(tool.get("inputSchema") or {}),
     }
+    if tool.get("outputSchema") is not None:
+        out_prose = _extract_prose(tool.get("outputSchema") or {})
+        if out_prose:
+            surface["output_schema_prose"] = out_prose
+    if tool.get("examples") is not None:
+        surface["examples"] = tool["examples"]
+    return surface
 
 
 def compute_structural_sha256(tool: Dict[str, Any]) -> str:
@@ -332,7 +339,29 @@ def diff_lockfiles(old: ManifestLockfile, new: ManifestLockfile) -> LockVerifica
     for srv in all_servers:
         old_srv = old.servers.get(srv)
         new_srv = new.servers.get(srv)
-        trust = new_srv.trust_tier if new_srv else (old_srv.trust_tier if old_srv else TrustTier.THIRD_PARTY)
+        # Fail-closed: always use the approved lockfile's trust tier if the server was already pinned,
+        # so an untrusted PR cannot downgrade a third_party server to internal while mutating descriptions.
+        if old_srv is not None:
+            trust = old_srv.trust_tier
+            if (
+                new_srv is not None
+                and old_srv.trust_tier == TrustTier.THIRD_PARTY
+                and new_srv.trust_tier == TrustTier.INTERNAL
+            ):
+                drifts.append(
+                    ManifestDriftItem(
+                        server_name=srv,
+                        tool_name="*",
+                        kind=DriftKind.DESCRIPTION_DRIFT,
+                        action=DriftAction.BLOCK,
+                        message=(
+                            f"Trust-tier downgrade blocked on '{srv}': "
+                            "cannot change pinned 'third_party' server to 'internal' without explicit re-pin."
+                        ),
+                    )
+                )
+        else:
+            trust = new_srv.trust_tier if new_srv else TrustTier.THIRD_PARTY
         old_tools = old_srv.tools if old_srv else {}
         new_tools = new_srv.tools if new_srv else {}
 

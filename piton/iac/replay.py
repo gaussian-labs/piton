@@ -556,11 +556,13 @@ class ReplayReport(BaseModel):
     ready_to_enforce: bool
 
 
-def _parse_record_timestamp(ts: Optional[str]) -> Optional[float]:
-    if not ts:
+def _parse_record_timestamp(ts: Optional[Any]) -> Optional[float]:
+    if ts is None or ts == "":
         return None
+    if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+        return float(ts)
     try:
-        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt.timestamp()
@@ -612,7 +614,7 @@ def replay_traces(
         )
 
         h_key = (rec.obo_principal or "__anonymous__", rec.server_name, rec.tool_name)
-        ts_sec = _parse_record_timestamp(getattr(rec, "timestamp_utc", None))
+        ts_sec = _parse_record_timestamp(getattr(rec, "timestamp", None) or getattr(rec, "timestamp_utc", None))
         window = hourly_windows.setdefault(h_key, [])
         if ts_sec is not None:
             cutoff = ts_sec - 3600.0

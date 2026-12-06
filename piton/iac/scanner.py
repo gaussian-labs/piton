@@ -35,10 +35,14 @@ from piton.iac.schema import (
 )
 
 
+from piton.iac.agent_config_lint import _parse_jsonc
+
 MCP_CONFIG_CANDIDATES = (
     ".cursor/mcp.json",
     ".mcp.json",
     "mcp.json",
+    ".vscode/mcp.json",
+    "gemini-extension.json",
     "claude_desktop_config.json",
     "mcp_servers.json",
 )
@@ -176,7 +180,7 @@ def scan_repository(
         if not candidate.is_file():
             continue
         try:
-            raw = json.loads(candidate.read_text(encoding="utf-8"))
+            raw = _parse_jsonc(candidate.read_text(encoding="utf-8-sig"))
         except Exception:
             continue
         discovered_files.append(rel)

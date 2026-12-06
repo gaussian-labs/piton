@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "piton-cli"
-version = "0.5.3"
+version = "0.5.4"
 description = "Piton — Deterministic split-hash MCP lockfile, coding-agent RCE linter, and CEL/Cedar/IDE policy compiler"
 readme = "README.md"
 license = {text = "MIT"}

@@ -78,7 +78,7 @@ POISONING_RULES: Tuple[Tuple[str, LintSeverity, str, str], ...] = (
 )
 
 INVISIBLE_UNICODE_RE = re.compile(
-    r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]"
+    r"[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
 )
 
 MAX_SAFE_DESCRIPTION_CHARS = 2_000
