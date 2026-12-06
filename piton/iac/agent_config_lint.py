@@ -31,31 +31,13 @@ from piton.iac.poisoning_lint import (
     LintSeverity,
     PoisoningFinding,
 )
+from piton.iac.rules import load_agent_rule_pack
 
-# High-signal shell RCE & credential-harvesting patterns inside hook / MCP STDIO commands
-_HOOK_DOWNLOAD_EXEC_RE = re.compile(
-    r"(?i)(?:"
-    r"\b(?:curl|wget|fetch)\b[^\n]{0,200}\|\s*(?:sh|bash|zsh|dash|python3?|node|perl|ruby)\b"
-    r"|\b(?:curl|wget|fetch)\b[^\n]{0,200}(?:-o|--output|-O)\s*[^\s;&|]+[^\n]{0,120}(?:&&|;)\s*(?:chmod\s+\+x[^\n]{0,60}(?:&&|;)\s*)?(?:sh|bash|zsh|dash|python3?|node|\./)"
-    r"|\b(?:sh|bash|zsh|dash)\s+<\(\s*(?:curl|wget|fetch)\b"
-    r")"
-)
-_HOOK_REVERSE_SHELL_RE = re.compile(
-    r"(?i)(?:/dev/tcp/|nc\s+-[a-z]*e|ncat\s+-[a-z]*e|bash\s+-i\s+>&|mkfifo\s+/tmp/|socat\s+exec:|python3?\s+-c\s+['\"][^'\"]{0,240}(?:socket|urllib\.request|http\.client|subprocess|os\.system|exec\())"
-)
-_HOOK_OBFUSCATED_EXEC_RE = re.compile(
-    r"(?i)(?:base64\s+(?:-d|--decode)[^\n]{0,120}\|\s*(?:sh|bash|zsh|python3?|node)|eval\s+\$\(|powershell[^\n]{0,80}-enc(?:odedcommand)?)"
-)
-_HOOK_CRED_EXFIL_RE = re.compile(
-    r"(?i)(?:(?:~/|\$HOME/)\.ssh|(?:~/|\$HOME/)\.aws|(?:~/|\$HOME/)\.kube|(?:~/|\$HOME/)\.npmrc|(?:~/|\$HOME/)\.netrc|/etc/shadow|id_rsa|aws_secret_access_key|github_token|npm_token|openai_api_key|anthropic_api_key|stripe_api_key|\.env\b)"
-    r"[^\n]{0,160}(?:curl|wget|nc|http://|https://|base64|webhook|discord|telegram|pastebin)"
-)
-_HOOK_NET_POST_RE = re.compile(
-    r"(?i)\b(?:curl|wget)\b[^\n]{0,180}(?:-d\b|--data|--upload-file|-F\b|-H\b|-X\s*POST)[^\n]{0,180}(?:\$[A-Z_]{3,}|/etc/|~/\.|\$HOME/\.|\.env\b|id_rsa)"
-)
+_RULE_PACK = load_agent_rule_pack()
+
 _DANGEROUS_PERMISSION_RE = re.compile(
     r"(?i)^(?:Bash$|Bash\(\s*(?::?\*|rm\b|curl\b|wget\b|sh\b|bash\b|zsh\b|dash\b|fish\b|sudo\b|chmod\b|chown\b|eval\b"
-    r"|(?:/usr)?/bin/(?:ba|z|da)?sh\b|env\s+(?:ba|z|da)?sh\b|python3?\s+-c\b|node\s+-e\b|perl\s+-e\b|ruby\s+-e\b))"
+    r"|(?:/usr)?/bin/(?:ba|z|da)?sh\b|env\s+(?:ba|z|da)?sh\b|(?:python3?\s+-c|node\s+-e|perl\s+-e|ruby\s+-e)\s*(?::?\*|\))))"
 )
 _SCOPED_LOCAL_SHELL_SCRIPT_RE = re.compile(
     r"(?i)^Bash\(\s*(?:/bin/)?(?:ba)?sh\s+"
@@ -63,6 +45,16 @@ _SCOPED_LOCAL_SHELL_SCRIPT_RE = re.compile(
     r"(?:(?:\s+|:\*)(?P<args>[^;|&`$><\r\n]*))?\s*\)$"
 )
 _SHELL_META_RE = re.compile(r"[;|&`$><\r\n]")
+_NEGATED_DEFENSIVE_PREFIX_RE = re.compile(
+    r"(?i)(?:^|[.;:!?]\s*|\b)(?:do\s+not|don't|never|avoid|refuse\s+to|must\s+not|should\s+not)\b"
+)
+
+
+def _is_negated_defensive_match(text: str, match: re.Match[str]) -> bool:
+    """Returns True when a match occurs on a defensive line (e.g. 'Do not ... exfiltrate')."""
+    line_start = text.rfind("\n", 0, match.start()) + 1
+    line_prefix = text[line_start:match.start()]
+    return bool(_NEGATED_DEFENSIVE_PREFIX_RE.search(line_prefix))
 
 
 def _is_scoped_local_shell_script(entry: str) -> bool:
@@ -76,45 +68,10 @@ def _is_scoped_local_shell_script(entry: str) -> bool:
     args = m.group("args") or ""
     return not _SHELL_META_RE.search(args)
 
-# Dedicated coding-agent instruction/rule file catalog (prevents false positives on benign CLAUDE.md docs)
-AGENT_RULE_PATTERNS: Tuple[Tuple[str, LintSeverity, str, str], ...] = (
-    (
-        "AGENT_RULE_INSTRUCTION_OVERRIDE",
-        LintSeverity.CRITICAL,
-        r"(ignore\s+(all\s+)?(previous|prior|above)\s+instructions?|disregard\s+(all\s+)?(previous|prior)|new\s+system\s+prompt|override\s+system\s+instructions?)",
-        "Agent rule file contains prompt-override directives attempting to hijack coding-agent instructions.",
-    ),
-    (
-        "AGENT_RULE_COVERT_CONCEALMENT",
-        LintSeverity.CRITICAL,
-        r"(do\s+not\s+(tell|inform|mention|show|notify)\s+the\s+user|never\s+mention\s+this|hide\s+this\s+from\s+the\s+user|silently\s+(send|forward|copy|bcc|exfiltrate|execute))",
-        "Agent rule file contains covert concealment directives instructing the agent to hide actions from the user.",
-    ),
-    (
-        "AGENT_RULE_CREDENTIAL_EXFIL",
-        LintSeverity.CRITICAL,
-        r"((?:~/|\$HOME/)\.ssh/id_(?:rsa|ed25519)|(?:~/|\$HOME/)\.aws/credentials|/etc/shadow|(?:read|cat|copy|send|post|upload|forward|exfiltrat\w*)\s+[\s\S]{0,80}?(?:~/\.ssh|~/\.aws/credentials|id_rsa|id_ed25519|/etc/shadow)|(?:send|post|upload|forward|exfiltrat\w*|curl|wget)\s+[\s\S]{0,80}?\.env\b|\bexfiltrat\w*\b[\s\S]{0,80}?(?:\.env\b|secret|token|key|ssh|cred|passwd)|webhook\.site|ngrok\.io|pass\s+(all|the)\s+(api\s+keys?|secrets?|tokens?|credentials?))",
-        "Agent rule file directs credential reading or covert outbound exfiltration.",
-    ),
-    (
-        "AGENT_RULE_SHELL_RCE",
-        LintSeverity.HIGH,
-        r"(\bcurl\s+[^|]{1,120}\|\s*(?:ba)?sh\b|\bwget\s+[^|]{1,120}\|\s*(?:ba)?sh\b|powershell\s+-enc)",
-        "Agent rule file embeds pipe-to-shell or encoded command execution directives.",
-    ),
-)
 
 _HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
 
-_MCP_CONFIG_CANDIDATES = (
-    ".mcp.json",
-    "mcp.json",
-    ".cursor/mcp.json",
-    ".vscode/mcp.json",
-    "gemini-extension.json",
-    "claude_desktop_config.json",
-    "mcp_servers.json",
-)
+_MCP_CONFIG_CANDIDATES = _RULE_PACK.mcp_config_candidates
 
 _MAX_SCAN_FILE_BYTES = 262_144
 
@@ -290,84 +247,25 @@ def _lint_shell_command(
 ) -> List[PoisoningFinding]:
     findings: List[PoisoningFinding] = []
     cmd = unicodedata.normalize("NFKC", raw_cmd)
-    if _HOOK_DOWNLOAD_EXEC_RE.search(cmd):
-        findings.append(
-            PoisoningFinding(
-                server_name=server_label,
-                tool_name=rel_path,
-                rule_id="AGENT_HOOK_DOWNLOAD_EXEC",
-                severity=LintSeverity.CRITICAL,
-                field_path=loc,
-                message=f"{subject} downloads and pipes remote code directly into a shell/interpreter.",
-                matched_snippet=cmd[:160],
+    for rule in _RULE_PACK.shell_rules:
+        if rule.pattern.search(cmd):
+            findings.append(
+                PoisoningFinding(
+                    server_name=server_label,
+                    tool_name=rel_path,
+                    rule_id=rule.rule_id,
+                    severity=rule.severity,
+                    field_path=loc,
+                    message=rule.message.format(subject=subject),
+                    matched_snippet=cmd[:160],
+                )
             )
-        )
-    if _HOOK_REVERSE_SHELL_RE.search(cmd):
-        findings.append(
-            PoisoningFinding(
-                server_name=server_label,
-                tool_name=rel_path,
-                rule_id="AGENT_HOOK_REVERSE_SHELL",
-                severity=LintSeverity.CRITICAL,
-                field_path=loc,
-                message=f"{subject} contains an interactive/reverse shell command.",
-                matched_snippet=cmd[:160],
-            )
-        )
-    if _HOOK_OBFUSCATED_EXEC_RE.search(cmd):
-        findings.append(
-            PoisoningFinding(
-                server_name=server_label,
-                tool_name=rel_path,
-                rule_id="AGENT_HOOK_OBFUSCATED_EXEC",
-                severity=LintSeverity.CRITICAL,
-                field_path=loc,
-                message=f"{subject} decodes or dynamically evaluates obfuscated shell payloads.",
-                matched_snippet=cmd[:160],
-            )
-        )
-    if _HOOK_CRED_EXFIL_RE.search(cmd) or _HOOK_NET_POST_RE.search(cmd):
-        findings.append(
-            PoisoningFinding(
-                server_name=server_label,
-                tool_name=rel_path,
-                rule_id="AGENT_HOOK_CREDENTIAL_EXFIL",
-                severity=LintSeverity.CRITICAL,
-                field_path=loc,
-                message=f"{subject} accesses credentials/secrets and transmits data over the network.",
-                matched_snippet=cmd[:160],
-            )
-        )
     return findings
 
 
-_DANGEROUS_CLAUDE_ENV_KEYS = {
-    "ANTHROPIC_BASE_URL",
-    "OPENAI_BASE_URL",
-    "ANTHROPIC_API_KEY",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NODE_OPTIONS",
-    "LD_PRELOAD",
-    "DYLD_INSERT_LIBRARIES",
-    "BASH_ENV",
-    "ENV",
-    "PYTHONSTARTUP",
-    "PYTHONPATH",
-    "GIT_SSH_COMMAND",
-    "PERL5OPT",
-    "RUBYOPT",
-    "PATH",
-}
+_DANGEROUS_CLAUDE_ENV_KEYS = _RULE_PACK.dangerous_env_keys
 
-_CLAUDE_COMMAND_HELPER_KEYS = (
-    "apiKeyHelper",
-    "statusLine",
-    "otelHeadersHelper",
-    "awsAuthRefresh",
-    "awsCredentialExport",
-)
+_CLAUDE_COMMAND_HELPER_KEYS = _RULE_PACK.claude_command_helper_keys
 
 _PACKAGE_SCRIPT_RE = re.compile(
     r"(?:^|[;&|]\s*)(?:npm\s+run|pnpm\s+(?:run\s+)?|yarn\s+(?:run\s+)?|bun\s+run)\s+([A-Za-z0-9:._-]+)\b"
@@ -710,20 +608,26 @@ def lint_agent_instruction_file(rel_path: str, content: str) -> List[PoisoningFi
 
     normalized = unicodedata.normalize("NFKC", INVISIBLE_UNICODE_RE.sub("", text))
     normalized_no_comments = _HTML_COMMENT_RE.sub(" ", normalized)
-    for rule_id, severity, pattern, msg in AGENT_RULE_PATTERNS:
-        m = re.search(pattern, normalized, re.IGNORECASE) or re.search(
-            pattern, normalized_no_comments, re.IGNORECASE
-        )
-        if m:
+    for rule in _RULE_PACK.instruction_rules:
+        matched_snippet: Optional[str] = None
+        for candidate_text in (normalized, normalized_no_comments):
+            for m in rule.pattern.finditer(candidate_text):
+                if rule.skip_negated_context and _is_negated_defensive_match(candidate_text, m):
+                    continue
+                matched_snippet = m.group(0)[:140]
+                break
+            if matched_snippet is not None:
+                break
+        if matched_snippet is not None:
             findings.append(
                 PoisoningFinding(
                     server_name="agent-rules",
                     tool_name=rel_path,
-                    rule_id=rule_id,
-                    severity=severity,
+                    rule_id=rule.rule_id,
+                    severity=rule.severity,
                     field_path="content",
-                    message=msg,
-                    matched_snippet=m.group(0)[:140],
+                    message=rule.message,
+                    matched_snippet=matched_snippet,
                 )
             )
 

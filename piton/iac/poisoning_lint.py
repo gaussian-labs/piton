@@ -77,8 +77,10 @@ POISONING_RULES: Tuple[Tuple[str, LintSeverity, str, str], ...] = (
     ),
 )
 
+# Exclude standard emoji/text presentation variation selectors U+FE0E and U+FE0F
+# (so common markdown warning emojis like ⚠️ do not false-positive).
 INVISIBLE_UNICODE_RE = re.compile(
-    r"[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
+    r"[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0d\ufeff\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
 )
 
 MAX_SAFE_DESCRIPTION_CHARS = 2_000

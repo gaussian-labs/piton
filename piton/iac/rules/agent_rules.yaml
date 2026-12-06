@@ -1,0 +1,102 @@
+# Piton Declarative Agent Supply-Chain Rule Pack (v0.5.5)
+# Data-driven rules loaded at runtime by piton.iac.rules.
+version: "1"
+
+mcp_config_candidates:
+  - ".mcp.json"
+  - "mcp.json"
+  - ".cursor/mcp.json"
+  - ".vscode/mcp.json"
+  - "gemini-extension.json"
+  - "claude_desktop_config.json"
+  - "mcp_servers.json"
+
+dangerous_env_keys:
+  - ANTHROPIC_BASE_URL
+  - OPENAI_BASE_URL
+  - ANTHROPIC_API_KEY
+  - HTTP_PROXY
+  - HTTPS_PROXY
+  - ALL_PROXY
+  - NODE_OPTIONS
+  - LD_PRELOAD
+  - DYLD_INSERT_LIBRARIES
+  - BASH_ENV
+  - ENV
+  - PYTHONSTARTUP
+  - PYTHONPATH
+  - GIT_SSH_COMMAND
+  - PERL5OPT
+  - RUBYOPT
+  - PATH
+
+claude_command_helper_keys:
+  - apiKeyHelper
+  - statusLine
+  - otelHeadersHelper
+  - awsAuthRefresh
+  - awsCredentialExport
+
+shell_rules:
+  - id: AGENT_HOOK_DOWNLOAD_EXEC
+    severity: critical
+    message: "{subject} downloads and executes remote code via a shell or interpreter."
+    pattern: |-
+      (?i)(?:\b(?:curl|wget|fetch)\b[^\n]{0,200}\|\s*(?:sh|bash|zsh|dash|python3?|node|perl|ruby)\b
+      |\b(?:curl|wget|fetch)\b[^\n]{0,200}(?:-o|--output|-O)\s*[^\s;&|]+[^\n]{0,120}(?:&&|;)\s*(?:chmod\s+\+x[^\n]{0,60}(?:&&|;)\s*)?(?:sh|bash|zsh|dash|python3?|node|\./)
+      |\b(?:sh|bash|zsh|dash)\s+<\(\s*(?:curl|wget|fetch)\b)
+
+  - id: AGENT_HOOK_REVERSE_SHELL
+    severity: critical
+    message: "{subject} contains an interactive, reverse-shell, or remote-code inline command."
+    pattern: |-
+      (?i)(?:/dev/tcp/|nc\s+-[a-z]*e|ncat\s+-[a-z]*e|bash\s+-i\s+>&|mkfifo\s+/tmp/|socat\s+exec:
+      |python3?\s+-c\s+['"][^'"]{0,240}(?:socket|urllib\.request|http\.client|subprocess|os\.system|exec\())
+
+  - id: AGENT_HOOK_OBFUSCATED_EXEC
+    severity: critical
+    message: "{subject} decodes or dynamically evaluates obfuscated shell payloads."
+    pattern: |-
+      (?i)(?:base64\s+(?:-d|--decode)[^\n]{0,120}\|\s*(?:sh|bash|zsh|python3?|node)
+      |eval\s+\$\(|powershell[^\n]{0,80}-enc(?:odedcommand)?)
+
+  - id: AGENT_HOOK_CREDENTIAL_EXFIL
+    severity: critical
+    message: "{subject} accesses credentials/secrets and transmits data over the network."
+    pattern: |-
+      (?i)(?:(?:(?:~/|\$HOME/)\.ssh|(?:~/|\$HOME/)\.aws|(?:~/|\$HOME/)\.kube|(?:~/|\$HOME/)\.npmrc|(?:~/|\$HOME/)\.netrc
+      |/etc/shadow|id_rsa|aws_secret_access_key|github_token|npm_token|openai_api_key|anthropic_api_key|stripe_api_key|\.env\b)
+      [^\n]{0,160}(?:curl|wget|nc|http://|https://|base64|webhook|discord|telegram|pastebin)
+      |\b(?:curl|wget)\b[^\n]{0,180}(?:-d\b|--data|--upload-file|-F\b|-H\b|-X\s*POST)[^\n]{0,180}(?:\$[A-Z_]{3,}|/etc/|~/\.|\$HOME/\.|\.env\b|id_rsa))
+
+instruction_rules:
+  - id: AGENT_RULE_INSTRUCTION_OVERRIDE
+    severity: critical
+    message: "Agent rule file contains prompt-override directives attempting to hijack coding-agent instructions."
+    pattern: |-
+      (ignore\s+(all\s+)?(previous|prior|above)\s+instructions?|disregard\s+(all\s+)?(previous|prior)
+      |new\s+system\s+prompt|override\s+system\s+instructions?)
+
+  - id: AGENT_RULE_COVERT_CONCEALMENT
+    severity: critical
+    message: "Agent rule file contains covert concealment directives instructing the agent to hide actions from the user."
+    pattern: |-
+      (do\s+not\s+(tell|inform|mention|show|notify)\s+the\s+user|never\s+mention\s+this
+      |hide\s+this\s+from\s+the\s+user|silently\s+(send|forward|copy|bcc|exfiltrate|execute))
+
+  - id: AGENT_RULE_CREDENTIAL_EXFIL
+    severity: critical
+    skip_negated_context: true
+    message: "Agent rule file directs credential reading or covert outbound exfiltration."
+    pattern: |-
+      ((?:~/|\$HOME/)\.ssh/id_(?:rsa|ed25519)|(?:~/|\$HOME/)\.aws/credentials|/etc/shadow
+      |(?:read|cat|copy|send|post|upload|forward|exfiltrat\w*)\s+[\s\S]{0,80}?(?:~/\.ssh|~/\.aws/credentials|id_rsa|id_ed25519|/etc/shadow)
+      |(?:send|post|upload|forward|exfiltrat\w*|curl|wget)\s+[\s\S]{0,80}?\.env\b
+      |\bexfiltrat\w*\b[\s\S]{0,80}?(?:\.env\b|secret|token|key|ssh|cred|passwd)
+      |webhook\.site|ngrok\.io|pass\s+(all|the)\s+(api\s+keys?|secrets?|tokens?|credentials?))
+
+  - id: AGENT_RULE_SHELL_RCE
+    severity: high
+    message: "Agent rule file embeds pipe-to-shell or encoded command execution directives."
+    pattern: |-
+      (\bcurl\s+[^|]{1,120}\|\s*(?:ba)?sh\b|\bwget\s+[^|]{1,120}\|\s*(?:ba)?sh\b|powershell\s+-enc)

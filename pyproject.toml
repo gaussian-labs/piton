@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "piton-cli"
-version = "0.5.4"
+version = "0.5.5"
 description = "Piton — Deterministic split-hash MCP lockfile, coding-agent RCE linter, and CEL/Cedar/IDE policy compiler"
 readme = "README.md"
 license = {text = "MIT"}
@@ -51,3 +51,6 @@ piton-cli = "piton.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["piton*"]
+
+[tool.setuptools.package-data]
+"piton.iac.rules" = ["*.yaml"]
