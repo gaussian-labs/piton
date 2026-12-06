@@ -16,9 +16,11 @@ When developers clone a repo and open it in Claude Code, Cursor, or VS Code, che
 
 **Piton** runs statically in CI in `<1s` with zero LLM calls, pins MCP tool schemas and English descriptions under two separate SHA-256 hashes (`piton.lock`), and compiles native allowlists for Claude Code, Cursor, GitHub Copilot, AWS Cedar, and Envoy CEL.
 
-### Piton `v0.5.4` vs. `snyk-agent-scan v0.7.2` (Reproducible Benchmark)
+### Piton `v0.5.5` vs. `snyk-agent-scan v0.7.2` (Reproducible Benchmark)
 
-| Dimension | `piton-cli` (`v0.5.4`) | `snyk-agent-scan` (`v0.7.2`) |
+> **Field Data:** See our [50-repo live scan teardown (Dec 2026)](benchmarks/scan50-dec2026/README.md) (9/50 active public repos had verified HIGH/CRITICAL `.claude/` misconfigurations; 0 JSON/Unicode FPs in `v0.5.5`) and our [Zero-Egress Security Attestation & SHA-256 Pinned CI Guide](SECURITY_ATTESTATION.md).
+
+| Dimension | `piton-cli` (`v0.5.5`) | `snyk-agent-scan` (`v0.7.2`) |
 | :--- | :--- | :--- |
 | **Runtime Dependencies** | **2** (`pydantic` + `pyyaml`) | **57 Python packages** |
 | **Cold / Warm Startup** | **`< 200 ms`** | **52.2 s** cold / **12.6 s** warm |
@@ -59,7 +61,7 @@ piton wrap --enforce --traces "" --server github -- npx -y @modelcontextprotocol
 
 ```yaml
 - name: Piton — AI Agent Supply-Chain & MCP Lockfile Gate
-  uses: gaussian-labs/piton@v0.5.4
+  uses: gaussian-labs/piton@v0.5.5
   with:
     scan-only: "true" # or `probe: "true"` / `manifest: observed_tools.json` for MCP lockfile diffs
 ```
