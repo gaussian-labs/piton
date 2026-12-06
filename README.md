@@ -6,13 +6,13 @@
 [![GHCR Sidecar](https://img.shields.io/badge/GHCR-piton--sidecar-2563eb?logo=docker&logoColor=white)](https://github.com/gaussian-labs/piton/pkgs/container/piton-sidecar)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](https://github.com/gaussian-labs/piton/blob/main/LICENSE)
 
-**Offline static scanner & split-hash lockfile for Claude Code, Cursor, Copilot, and MCP configs.**
+**Offline static scanner & split-hash lockfile for Claude Code, Codex, Antigravity, OpenCode, and MCP configs.**
 
 > Catch repo-open RCE hooks, silent allowlist overrides, and overnight MCP tool rug pulls in under 1 second — completely offline, with **2 runtime dependencies (`pydantic` + `pyyaml`)** and **zero cloud tokens**.
 
 ![Piton CLI Live Demo — piton scan, piton init, piton lock --diff, and piton replay exporting Cedar](https://raw.githubusercontent.com/gaussian-labs/piton/main/docs/piton_demo.gif)
 
-When developers clone a repo and open it in Claude Code, Cursor, or VS Code, checked-in config files (`.claude/settings.json`, `.mcp.json`, `.vscode/tasks.json`, `SKILL.md`, `CLAUDE.md`) can run shell commands or silently override allowlists. Meanwhile, most MCP servers are remote URLs whose tool descriptions can change overnight and prompt-inject an agent.
+When developers clone a repo and open it in Claude Code, Codex, Antigravity, OpenCode, or VS Code, checked-in config files (`.claude/settings.json`, `.mcp.json`, `.vscode/tasks.json`, `SKILL.md`, `CLAUDE.md`, `AGENTS.md`) can run shell commands or silently override allowlists. Meanwhile, most MCP servers are remote URLs whose tool descriptions can change overnight and prompt-inject an agent.
 
 **Piton** runs statically in CI in `<1s` with zero LLM calls, pins MCP tool schemas and English descriptions under two separate SHA-256 hashes (`piton.lock`), and compiles native allowlists for Claude Code, Cursor, GitHub Copilot, AWS Cedar, and Envoy CEL.
 
