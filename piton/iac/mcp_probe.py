@@ -15,6 +15,7 @@ Real-world MCP protocol support (Streamable HTTP 2025-03-26 / 2026-07-28 & STDIO
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -247,6 +248,12 @@ def probe_http_mcp_tools(
 _SAFE_PROBE_ENV_KEYS = (
     "PATH",
     "HOME",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "XDG_CACHE_HOME",
+    "UV_CACHE_DIR",
+    "NPM_CONFIG_CACHE",
     "LANG",
     "LC_ALL",
     "LC_CTYPE",
@@ -263,6 +270,16 @@ _SAFE_PROBE_ENV_KEYS = (
     "PYTHONPATH",
     "NODE_PATH",
 )
+
+
+def _resolve_stdio_command(cmd: List[str]) -> List[str]:
+    """Resolves command[0] via shutil.which so Windows .cmd/.bat/.exe shims (e.g. npx.cmd) execute cleanly."""
+    if not cmd:
+        return cmd
+    resolved = shutil.which(cmd[0])
+    if resolved:
+        return [resolved, *cmd[1:]]
+    return list(cmd)
 
 
 def _build_scrubbed_probe_env(explicit_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
@@ -292,7 +309,7 @@ def probe_stdio_mcp_tools(
     `initialize` -> `notifications/initialized` -> paginated `tools/list`, enforces
     non-blocking read timeouts, and cleanly terminates the subprocess.
     """
-    argv = [command, *(args or [])]
+    argv = _resolve_stdio_command([command, *(args or [])])
     proc = subprocess.Popen(
         argv,
         stdin=subprocess.PIPE,
@@ -481,11 +498,18 @@ def wrap_stdio_mcp(
         )
         sys.stderr.flush()
 
+    child_env = os.environ.copy()
+    srv_policy = effective_config.mcp_servers.get(server_name)
+    if srv_policy and getattr(srv_policy, "env", None):
+        for k, v in srv_policy.env.items():
+            child_env[str(k)] = str(v)
+
     proc = subprocess.Popen(
-        cmd,
+        _resolve_stdio_command(cmd),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=sys.stderr,
+        env=child_env,
         text=True,
     )
     assert proc.stdin is not None and proc.stdout is not None

@@ -151,6 +151,7 @@ class MCPServerPolicy(BaseModel):
     url: Optional[str] = None
     command: Optional[str] = Field(default=None, description="STDIO command if discovered locally")
     args: List[str] = Field(default_factory=list)
+    env: Dict[str, str] = Field(default_factory=dict, description="Non-secret environment variables for STDIO server")
     trust_tier: TrustTier = Field(default=TrustTier.THIRD_PARTY)
     strict_unknown_tools: bool = Field(
         default=True,

@@ -32,6 +32,7 @@ from piton.iac.poisoning_lint import (
     PoisoningFinding,
 )
 from piton.iac.rules import load_agent_rule_pack
+from piton.iac.workflow_lint import lint_github_workflow
 
 _RULE_PACK = load_agent_rule_pack()
 
@@ -556,6 +557,39 @@ def lint_mcp_stdio_configs(rel_path: str, data: Dict[str, Any]) -> List[Poisonin
                     f"MCP STDIO server '{srv_name}' command",
                 )
             )
+            cmd_base = Path(cmd.strip()).name.lower()
+            arg_strs = [str(a).strip() for a in args if a is not None and str(a).strip()]
+            pkg_tokens = [a for a in arg_strs if not a.startswith("-") and not Path(a).drive and "/" not in a or a.startswith("@")]
+            if cmd_base in ("npx", "npx.cmd") and "-y" in arg_strs and pkg_tokens:
+                pkg = pkg_tokens[0]
+                # Scoped @scope/pkg@1.2.3 has '@' after index 0; unscoped pkg@1.2.3 has '@'
+                has_pin = ("@" in pkg[1:]) if pkg.startswith("@") else ("@" in pkg)
+                if not has_pin:
+                    findings.append(
+                        PoisoningFinding(
+                            server_name="mcp-config",
+                            tool_name=rel_path,
+                            rule_id="MCP_UNPINNED_FLOATING_PACKAGE",
+                            severity=LintSeverity.MEDIUM,
+                            field_path=f"mcpServers.{srv_name}.args",
+                            message=f"MCP STDIO server '{srv_name}' runs floating npm package '{pkg}' via `npx -y` without a pinned @version.",
+                            matched_snippet=full_cmd[:160],
+                        )
+                    )
+            elif cmd_base in ("uvx", "uvx.exe") and pkg_tokens:
+                pkg = pkg_tokens[0]
+                if "==" not in pkg and "@" not in pkg:
+                    findings.append(
+                        PoisoningFinding(
+                            server_name="mcp-config",
+                            tool_name=rel_path,
+                            rule_id="MCP_UNPINNED_FLOATING_PACKAGE",
+                            severity=LintSeverity.MEDIUM,
+                            field_path=f"mcpServers.{srv_name}.args",
+                            message=f"MCP STDIO server '{srv_name}' runs floating Python package '{pkg}' via `uvx` without a pinned ==version.",
+                            matched_snippet=full_cmd[:160],
+                        )
+                    )
         srv_env = srv_cfg.get("env")
         if isinstance(srv_env, dict):
             for k, v in srv_env.items():
@@ -798,5 +832,23 @@ def scan_agent_supply_chain(repo_path: Path) -> AgentConfigScanResult:
             findings.append(sym_finding)
         elif content is not None:
             findings.extend(lint_agent_instruction_file(rel, content))
+
+    # 5. GitHub Actions agentic workflow attack-path scan (.github/workflows/*.yml|yaml)
+    wf_dir = repo_root / ".github" / "workflows"
+    if wf_dir.is_dir() and not wf_dir.is_symlink():
+        wf_paths = sorted(
+            list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml")),
+            key=lambda x: x.name,
+        )
+        for wf_path in wf_paths:
+            if not wf_path.is_file() and not wf_path.is_symlink():
+                continue
+            rel = wf_path.relative_to(repo_root).as_posix()
+            scanned.append(rel)
+            wf_text, sym_finding = _safe_read_repo_file(repo_root, wf_path, rel)
+            if sym_finding is not None:
+                findings.append(sym_finding)
+            elif wf_text is not None:
+                findings.extend(lint_github_workflow(rel, wf_text))
 
     return AgentConfigScanResult(scanned_files=scanned, findings=findings)

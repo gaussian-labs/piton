@@ -207,10 +207,19 @@ def scan_repository(
                 if isinstance(t, dict) and t.get("name")
             }
 
+            srv_env_raw = srv_cfg.get("env")
+            safe_env: Dict[str, str] = {}
+            if isinstance(srv_env_raw, dict):
+                for ek, ev in srv_env_raw.items():
+                    ek_str = str(ek).strip()
+                    if ek_str and not any(ek_str.upper().endswith(sfx) for sfx in SECRET_ENV_SUFFIXES):
+                        safe_env[ek_str] = str(ev)
+
             mcp_servers[srv_name] = MCPServerPolicy(
                 url=url,
                 command=cmd,
                 args=args,
+                env=safe_env,
                 trust_tier=trust,
                 tools=tool_policies,
             )
@@ -231,18 +240,20 @@ def scan_repository(
                 )
                 servers_for_lock[srv_name] = (trust, None, tools_list)
 
-    # 2. Discover credential slots from .env.example / docker-compose templates (never commit raw prod .env)
+    # 2. Discover credential slots from .env.example / .env (names only!) / docker-compose templates
     env_var_names: List[str] = []
-    for rel in ENV_TEMPLATE_CANDIDATES:
+    for rel in (*ENV_TEMPLATE_CANDIDATES, ".env"):
         candidate = repo_root / rel
         if not candidate.is_file():
             continue
         discovered_files.append(rel)
-        for line in candidate.read_text(encoding="utf-8").splitlines():
+        for line in candidate.read_text(encoding="utf-8", errors="replace").splitlines():
             stripped = line.strip()
             if not stripped or stripped.startswith("#") or "=" not in stripped:
                 continue
             var = stripped.split("=", 1)[0].strip()
+            if var.startswith("export "):
+                var = var[7:].strip()
             if var and any(var.upper().endswith(sfx) for sfx in SECRET_ENV_SUFFIXES):
                 env_var_names.append(var)
 
