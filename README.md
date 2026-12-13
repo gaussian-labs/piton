@@ -8,7 +8,7 @@
 
 **Offline static scanner & split-hash lockfile for Claude Code, Codex, Antigravity, OpenCode, and MCP configs.**
 
-> Catch repo-open RCE hooks, silent allowlist overrides, and overnight MCP tool rug pulls in under 1 second — completely offline, with **2 runtime dependencies (`pydantic` + `pyyaml`)** and **zero cloud tokens**.
+> Catch repo-open RCE hooks, vulnerable agentic GitHub Actions workflows, silent allowlist overrides, and overnight MCP tool rug pulls in under 1 second — completely offline, with **2 runtime dependencies (`pydantic` + `pyyaml`)** and **zero cloud tokens**.
 
 ![Piton CLI Live Demo — piton scan, piton init, piton lock --diff, and piton replay exporting Cedar](https://raw.githubusercontent.com/gaussian-labs/piton/main/docs/piton_demo.gif)
 
@@ -16,11 +16,15 @@ When developers clone a repo and open it in Claude Code, Codex, Antigravity, Ope
 
 **Piton** runs statically in CI in `<1s` with zero LLM calls, pins MCP tool schemas and English descriptions under two separate SHA-256 hashes (`piton.lock`), and compiles native allowlists for Claude Code, Cursor, GitHub Copilot, AWS Cedar, and Envoy CEL.
 
-### Piton `v0.5.5` vs. `snyk-agent-scan v0.7.2` (Reproducible Benchmark)
+### Piton `v0.5.6` vs. `snyk-agent-scan v0.7.2` (Reproducible Benchmark)
+
+> **What's New in `v0.5.6`:**
+> - **Agentic CI/CD Workflow Attack-Path Linter (`.github/workflows/*.yml`):** Catches untrusted triggers (`issues`, `issue_comment`, `pull_request_target`) reaching write/OIDC/secret-bearing `claude-code-action`, `codex-action`, `cursor-agent`, and `antigravity` jobs, `gh auth login` token persistence, untrusted `pull_request.head` checkouts, and personal `CLAUDE_CODE_OAUTH_TOKEN` exposure (validated across **750 live public agentic workflows**: `32.2%` Tier 1 untrusted write paths, `68.7%` of Claude Code CI workflows using personal OAuth tokens).
+> - **Windows & Local STDIO Hardening:** Seamless `npx.cmd`/`uvx.exe` resolution via `shutil.which()`, local cache preservation (`LOCALAPPDATA`/`UV_CACHE_DIR`), `.mcp.json` non-secret `env` retention, and floating `npx -y`/`uvx` pinning warnings.
 
 > **Field Data:** See our [50-repo live scan teardown (Dec 2026)](benchmarks/scan50-dec2026/README.md) (9/50 active public repos had verified HIGH/CRITICAL `.claude/` misconfigurations; 0 JSON/Unicode FPs in `v0.5.5`) and our [Zero-Egress Security Attestation & SHA-256 Pinned CI Guide](SECURITY_ATTESTATION.md).
 
-| Dimension | `piton-cli` (`v0.5.5`) | `snyk-agent-scan` (`v0.7.2`) |
+| Dimension | `piton-cli` (`v0.5.6`) | `snyk-agent-scan` (`v0.7.2`) |
 | :--- | :--- | :--- |
 | **Runtime Dependencies** | **2** (`pydantic` + `pyyaml`) | **57 Python packages** |
 | **Cold / Warm Startup** | **`< 200 ms`** | **52.2 s** cold / **12.6 s** warm |
