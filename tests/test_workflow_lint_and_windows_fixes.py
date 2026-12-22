@@ -163,3 +163,79 @@ def test_probe_env_keeps_cache_vars_and_resolves_cmd():
     assert _resolve_stdio_command([]) == []
     resolved = _resolve_stdio_command(["python", "--version"])
     assert len(resolved) == 2 and resolved[1] == "--version"
+
+
+def test_workflow_lint_regression_byrdocs_and_opencoworkai():
+    # 1. Well-hardened split-job workflow (byrdocs/byrdocs-neowiki pattern) => ZERO CRITICAL/HIGH
+    byrdocs_like = """
+name: AI Review
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+permissions: {}
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: openai/codex-action@bdf19a4a223ec2549a3e2274a0cf61556bc07675
+        with:
+          openai-api-key: ${{ steps.gateway.outputs.token }}
+          permission-profile: ":workspace"
+          safety-strategy: drop-sudo
+          allow-users: "*"
+  publish:
+    needs: [review]
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      statuses: write
+    steps:
+      - run: echo publish
+"""
+    byrdocs_findings = lint_github_workflow(".github/workflows/ai-review.yml", byrdocs_like)
+    assert [f for f in byrdocs_findings if f.severity in (LintSeverity.CRITICAL, LintSeverity.HIGH)] == []
+
+    # 2. OpenCoworkAI pattern (base.sha checkout + danger-full-access + allow-users:'*' + GH_TOKEN + mutable tags)
+    opencowork_like = """
+name: Codex PR Review
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+jobs:
+  pr-review:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: "return 1;"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: openai/codex-action@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          sandbox: danger-full-access
+          allow-bots: true
+          allow-users: '*'
+"""
+    oc_findings = lint_github_workflow(".github/workflows/codex-pr-review.yml", opencowork_like)
+    by_rule = {f.rule_id: f for f in oc_findings}
+    assert "AGENT_CI_UNTRUSTED_PR_HEAD_CHECKOUT" not in by_rule
+    assert "AGENT_CI_UNTRUSTED_WRITE_PATH" in by_rule
+    assert "AGENT_CI_AGENT_ENV_WRITE_TOKEN" in by_rule
+    assert by_rule["AGENT_CI_DANGEROUS_BYPASS_FLAG"].severity == LintSeverity.CRITICAL
+    mutable = {f.matched_snippet for f in oc_findings if f.rule_id == "AGENT_CI_MUTABLE_ACTION_REF"}
+    assert "actions/github-script@v9" in mutable
+    assert "openai/codex-action@v1" in mutable
