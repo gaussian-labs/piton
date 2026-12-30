@@ -110,16 +110,29 @@ def _collect_prose_surface(tool: Dict[str, Any]) -> Dict[str, Any]:
     return surface
 
 
+def _normalize_json_numbers(obj: Any) -> Any:
+    if isinstance(obj, float) and obj.is_integer():
+        return int(obj)
+    if isinstance(obj, dict):
+        return {k: _normalize_json_numbers(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_normalize_json_numbers(i) for i in obj]
+    return obj
+
+
 def compute_structural_sha256(tool: Dict[str, Any]) -> str:
-    """Canonical SHA-256 of the tool's machine contract (`name`, `inputSchema`, plus optional `outputSchema`/`annotations`)."""
+    """Canonical SHA-256 of the tool's machine contract (`name`, `inputSchema`, plus optional `outputSchema`/behavioral `annotations`)."""
     contract: Dict[str, Any] = {
         "name": str(tool.get("name") or ""),
-        "inputSchema": _strip_schema_descriptions(tool.get("inputSchema") or {}),
+        "inputSchema": _normalize_json_numbers(_strip_schema_descriptions(tool.get("inputSchema") or {})),
     }
     if tool.get("outputSchema") is not None:
-        contract["outputSchema"] = _strip_schema_descriptions(tool["outputSchema"])
-    if tool.get("annotations") is not None:
-        contract["annotations"] = tool["annotations"]
+        contract["outputSchema"] = _normalize_json_numbers(_strip_schema_descriptions(tool["outputSchema"]))
+    if tool.get("annotations") is not None and isinstance(tool["annotations"], dict):
+        # Exclude prose annotations.title from structural contract hash
+        behavioral = {k: v for k, v in tool["annotations"].items() if k != "title"}
+        if behavioral:
+            contract["annotations"] = _normalize_json_numbers(behavioral)
     canonical = json.dumps(contract, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
 

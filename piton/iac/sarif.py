@@ -132,7 +132,7 @@ def _register_rule(
 
 
 def _looks_like_file_path(server_name: str, tool_name: str) -> bool:
-    if server_name in ("agent-config", "agent-rules", "mcp-config"):
+    if server_name in ("agent-config", "agent-rules", "mcp-config", "agent-ci"):
         return True
     if not tool_name:
         return False
@@ -232,7 +232,7 @@ def lockfile_diff_to_sarif(
 
         # If DAY1_POISONING came from an agent config file, point directly at that file
         uri = lock_uri
-        if d.server_name in ("agent-config", "agent-rules", "mcp-config") and d.tool_name:
+        if d.server_name in ("agent-config", "agent-rules", "mcp-config", "agent-ci") and d.tool_name:
             uri = _normalize_artifact_uri(d.tool_name, fallback=lock_uri)
 
         msg = f"[{d.action.value.upper()}] {d.server_name}.{d.tool_name}: {d.message}"

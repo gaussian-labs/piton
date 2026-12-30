@@ -110,7 +110,26 @@ def _safe_read_repo_file(
                 message=f"Unresolvable symlink '{rel_posix}' was blocked from reading.",
                 matched_snippet=rel_posix,
             )
-        return None, None
+        # In-repo symlink: still scan its target instead of silently skipping
+        try:
+            if not resolved.is_file():
+                return None, None
+            size = resolved.stat().st_size
+            if size > max_bytes:
+                with resolved.open("rb") as fh:
+                    raw_bytes = fh.read(max_bytes)
+                return raw_bytes.decode("utf-8", errors="replace"), PoisoningFinding(
+                    server_name="agent-config",
+                    tool_name=rel_posix,
+                    rule_id="AGENT_FILE_TRUNCATED",
+                    severity=LintSeverity.HIGH,
+                    field_path="path",
+                    message=f"Symlinked file '{rel_posix}' ({size} bytes) exceeds the {max_bytes}-byte scan limit and was truncated.",
+                    matched_snippet=f"{size} bytes > {max_bytes}",
+                )
+            return resolved.read_text(encoding="utf-8-sig", errors="replace"), None
+        except Exception:
+            return None, None
     try:
         resolved = path.resolve()
         if repo_root not in resolved.parents and resolved != repo_root:
@@ -121,7 +140,15 @@ def _safe_read_repo_file(
         if size > max_bytes:
             with resolved.open("rb") as fh:
                 raw_bytes = fh.read(max_bytes)
-            return raw_bytes.decode("utf-8", errors="replace"), None
+            return raw_bytes.decode("utf-8", errors="replace"), PoisoningFinding(
+                server_name="agent-config",
+                tool_name=rel_posix,
+                rule_id="AGENT_FILE_TRUNCATED",
+                severity=LintSeverity.HIGH,
+                field_path="path",
+                message=f"File '{rel_posix}' ({size} bytes) exceeds the {max_bytes}-byte scan limit and was truncated; content past byte {max_bytes} was not scanned.",
+                matched_snippet=f"{size} bytes > {max_bytes}",
+            )
         return resolved.read_text(encoding="utf-8-sig", errors="replace"), None
     except Exception:
         return None, None

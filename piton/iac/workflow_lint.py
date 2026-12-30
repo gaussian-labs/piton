@@ -153,6 +153,18 @@ def lint_github_workflow(rel_path: str, content: str) -> List[PoisoningFinding]:
     Statically analyzes an agentic GitHub Actions workflow using per-job/per-step
     YAML AST evaluation for cross-boundary privilege-escalation attack paths.
     """
+    if content.count("&") > 32 or content.count("*") > 64:
+        return [
+            PoisoningFinding(
+                server_name="agent-ci",
+                tool_name=rel_path,
+                rule_id="AGENT_CI_PARSE_ERROR",
+                severity=LintSeverity.HIGH,
+                field_path="workflow",
+                message=f"Workflow '{rel_path}' exceeds safe YAML anchor/alias limits and was blocked from expansion.",
+                matched_snippet=f"anchors={content.count('&')}, aliases={content.count('*')}",
+            )
+        ]
     try:
         doc = yaml.safe_load(content) or {}
     except Exception as exc:
