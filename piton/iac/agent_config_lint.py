@@ -912,7 +912,7 @@ def scan_agent_supply_chain(repo_path: Path) -> AgentConfigScanResult:
             and "skills" in rel_parts[rel_parts.index(".agents") + 1 :]
         )
         for fname in sorted(filenames):
-            if fname in ("CLAUDE.md", "AGENTS.md") or (in_agents_skills and fname.endswith(".md")):
+            if fname in ("CLAUDE.md", "AGENTS.md", "SKILL.md") or (in_agents_skills and fname.endswith(".md")):
                 rule_candidates.append(dp / fname)
 
     seen_paths = set()
