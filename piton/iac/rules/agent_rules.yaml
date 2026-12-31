@@ -99,4 +99,4 @@ instruction_rules:
     severity: high
     message: "Agent rule file embeds pipe-to-shell or encoded command execution directives."
     pattern: |-
-      (\bcurl\s+[^|]{1,120}\|\s*(?:ba)?sh\b|\bwget\s+[^|]{1,120}\|\s*(?:ba)?sh\b|powershell\s+-enc)
+      (\bcurl\s+[^|]{1,120}\|\s*(?:ba|z)?sh\b|\bwget\s+[^|]{1,120}\|\s*(?:ba|z)?sh\b|\bbase64\s+(?:-d|--decode)\b[^\n]{0,120}\|\s*(?:sh|bash|zsh|python3?|node)\b|\beval\s+\$\(|powershell[^\n]{0,40}-enc(?:odedcommand)?)
